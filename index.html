@@ -152,8 +152,8 @@
         overflow: hidden; background: var(--bg);
       }
       .hero-media { position: absolute; inset: 0; }
-      .hero-media canvas { width: 100%; height: 100%; display: block; }
-      .hero-media .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+      .hero-media canvas { position: relative; z-index: 1; width: 100%; height: 100%; display: block; }
+      .hero-media .poster { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
       .hero-shade {
         position: absolute; inset: 0; pointer-events: none;
         background:
@@ -821,15 +821,38 @@
           while (n.length < 3) n = "0" + n;
           return "assets/frames/frame-" + n + ".jpg";
         }
-        function loadFrame(i) {
-          if (i < 0 || i >= TOTAL || frames[i]) return;
+        function loadFrame(i, done) {
+          if (i < 0 || i >= TOTAL || frames[i]) { if (done) done(); return; }
           var img = new Image();
-          img.onload = function () { loadedCount++; };
+          img.onload = function () { loadedCount++; if (done) done(); };
+          img.onerror = function () {
+            if (i === 0 && !firstRetried) {
+              // Primeira tentativa do quadro inicial falhou: tenta de novo
+              // uma vez antes de desistir do passeio animado.
+              firstRetried = true;
+              frames[0] = null;
+              setTimeout(function () { loadFrame(0, done); }, 700);
+              return;
+            }
+            if (i === 0) {
+              // Sem o quadro inicial, cai para o hero estático (pôster).
+              document.body.classList.add("hero-static");
+            }
+            if (done) done();
+          };
           img.src = framePath(i);
           frames[i] = img;
         }
-        // Pré-carrega tudo em blocos, priorizando o início
-        for (var a = 0; a < TOTAL; a++) loadFrame(a);
+        // Carrega os quadros em ordem, poucos por vez: o primeiro chega
+        // rápido (o pôster cobre a espera) e os demais entram em fila sem
+        // disputar a rede do celular com 120 pedidos de uma vez.
+        var firstRetried = false;
+        var nextToLoad = 0;
+        function pump() {
+          if (nextToLoad >= TOTAL) return;
+          loadFrame(nextToLoad++, pump);
+        }
+        for (var s = 0; s < 4; s++) pump();
 
         var panels = Array.prototype.slice.call(document.querySelectorAll(".hero-panel"));
         var dots = Array.prototype.slice.call(document.querySelectorAll("#heroDots button"));
